@@ -55,7 +55,7 @@
         <div class="actions"><button class="btn soft" id="citySend">更新城市</button></div>
       </section>
       <section class="card full"><h2>闹钟设置</h2><p class="hint">闹钟 1、2 到点必响；闹钟 3 持续响铃并需要三步按键解锁。断网也照常执行。</p><div id="alarms"></div></section>
-      <section class="card full"><h2>提示音</h2><p class="hint">静音只影响普通提示音、整点/半点报时和倒计时提示，闹钟 1、2 仍会响。</p><div class="actions"><button class="btn soft" id="soundOn">开启提示音</button><button class="btn danger" id="soundOff">静音</button></div></section>
+      <section class="card full"><h2>提示音</h2><p class="hint">静音只影响普通提示音和倒计时提示，闹钟 1、2 仍会响；整点/半点报时（每逢 xx:00、xx:30 响一声）可单独开关。</p><div class="actions"><button class="btn soft" id="soundOn">开启提示音</button><button class="btn danger" id="soundOff">静音</button></div><div class="actions"><button class="btn soft" id="chimeOn">开启整点/半点报时</button><button class="btn danger" id="chimeOff">关闭整点/半点报时</button></div><div class="meta"><span>报时状态：<b id="chimeState">—</b></span></div></section>
     </div>
     <div class="foot">时光刻度 V3.0 · 网页命令经云端加密下发 · 设备数据相互隔离</div>
   </main>
@@ -65,7 +65,8 @@
 <script>
 const API_BASE='https://countdon-webapi-tlbndmbotd.cn-hangzhou.fcapp.run/apiweb';
 let API=API_BASE;   // 统一走阿里云 FC 绝对地址：本地文件/第三方静态页/FC 默认域名打开都能用
-let token='',account='',device='',mirror=null,userEditing=false;
+let token='',account='',device='',mirror=null,userEditing=false,chimeOnState=null;
+function renderChime(){const el=$('chimeState');if(!el)return;el.textContent=chimeOnState===null?'—':(chimeOnState?'已开启':'已关闭')}
 const $=id=>document.getElementById(id);
 function toast(s){$('toast').textContent=s;$('toast').classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('show'),2600)}
 function pad(n){return String(n).padStart(2,'0')}
@@ -103,12 +104,14 @@ function initMain(){
  $('msgSend').onclick=e=>{const v=$('msg').value.trim();if(!v)return toast('请先输入留言');const n=utf8len(v);if(n>80)return toast('留言过长');send(['G'+pad(n)+v],e.target)};
  $('citySend').onclick=e=>{const v=$('city').value.trim();send([nameCmd('C',v)],e.target)};
  $('soundOn').onclick=e=>send(['M0'],e.target);$('soundOff').onclick=e=>send(['M1'],e.target);
+ $('chimeOn').onclick=e=>{chimeOnState=true;renderChime();send(['T1'],e.target)};
+ $('chimeOff').onclick=e=>{chimeOnState=false;renderChime();send(['T0'],e.target)};
  for(let i=0;i<100;i++)$('qh').add(new Option(pad(i),i));for(let i=0;i<60;i++)$('qm').add(new Option(pad(i),i));
  document.querySelectorAll('input,select').forEach(el=>{el.addEventListener('input',()=>userEditing=true);el.addEventListener('change',()=>userEditing=true)});
  $('refreshBtn').onclick=e=>{if(e.target.disabled)return;e.target.disabled=true;refreshState(true).finally(()=>{e.target.disabled=false})};
  refreshState();renderLoop();
 }
-async function refreshState(force){if(!token)return;try{const d=await api('/state',{method:'POST',body:JSON.stringify({force:!!force})});$('onlinePill').classList.toggle('on',d.online);$('onlineText').textContent=d.online?'云端在线':'云端离线';$('deviceState').textContent=d.online?'运行中':'等待设备重连';$('lastSeen').textContent=d.lastSeen?new Date(d.lastSeen).toLocaleTimeString('zh-CN'):'—';if(d.mirror){mirror=decodeMirror(d.mirror);if(mirror&&mirror.cfg){applyCfg(mirror.cfg);$('quickState').textContent=mirror.cfg.qsec?Math.floor(mirror.cfg.qsec/3600)+'时'+pad(Math.floor(mirror.cfg.qsec%3600/60))+'分':'未启动'}}renderScreens()}catch(e){$('onlinePill').classList.remove('on');$('onlineText').textContent='连接异常'}}
+async function refreshState(force){if(!token)return;try{const d=await api('/state',{method:'POST',body:JSON.stringify({force:!!force})});$('onlinePill').classList.toggle('on',d.online);$('onlineText').textContent=d.online?'云端在线':'云端离线';$('deviceState').textContent=d.online?'运行中':'等待设备重连';$('lastSeen').textContent=d.lastSeen?new Date(d.lastSeen).toLocaleTimeString('zh-CN'):'—';if(d.mirror){mirror=decodeMirror(d.mirror);if(mirror&&mirror.cfg){applyCfg(mirror.cfg);if(mirror.cfg.chimeKnown){chimeOnState=mirror.cfg.chime;renderChime()}else{chimeOnState=null;renderChime()}$('quickState').textContent=mirror.cfg.qsec?Math.floor(mirror.cfg.qsec/3600)+'时'+pad(Math.floor(mirror.cfg.qsec%3600/60))+'分':'未启动'}}renderScreens()}catch(e){$('onlinePill').classList.remove('on');$('onlineText').textContent='连接异常'}}
   var SEG=[0x3F,0x06,0x5B,0x4F,0x66,0x6D,0x7D,0x07,0x7F,0x6F,0x40,0x00], DAY_SYM=0x5E, LED='#ff3b30';
   function polyS(ctx,pts){ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(var i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);ctx.closePath();ctx.fill();}
   function drawDigitS(ctx,ox,oy,W,H,code,col){
@@ -171,7 +174,7 @@ async function refreshState(force){if(!token)return;try{const d=await api('/stat
     try{
       if(i>=b.length) return null;
       var fl=b[i++];
-      var c={hasA:!!(fl&1),hasB:!!(fl&2),quick:!!(fl&4),mute:!!(fl&8),night:!!(fl&16),mains:!!(fl&32)};
+      var c={hasA:!!(fl&1),hasB:!!(fl&2),quick:!!(fl&4),mute:!!(fl&8),night:!!(fl&16),mains:!!(fl&32),chime:!!(fl&64),chimeKnown:!!(fl&128)};
       c.ma=b[i++];c.da=b[i++];c.mb=b[i++];c.db=b[i++];
       c.la=(b[i++]<<8)|b[i++];c.lb=(b[i++]<<8)|b[i++];
       function gs(){var n=b[i++];var s=utf8Slice(b,i,n);i+=n;return s;}
